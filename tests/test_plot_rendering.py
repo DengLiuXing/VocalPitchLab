@@ -221,6 +221,43 @@ class RenderCacheTests(unittest.TestCase):
         finally:
             self.view.setParentItem(None);window.close()
 
+    def test_wide_range_spaces_labels_but_keeps_each_key_playable(self):
+        b = self.backend
+        b.low,b.high = 24.,108.
+        b.start_piano_preview = Mock()
+        b.release_piano_preview = Mock()
+        view = self.view
+        layers = view.layers
+        _,top,_,h = view.geometry_values()
+        row = h/(b.high-b.low)
+        self.assertLess(view.block_height(h),row)
+        self.assertLess(max(pen.widthF() for pen in view.curve_pens(False,False)),row)
+        point = QPointF(30,top+(b.high-65)*row)
+        view.hover_point = point.toTuple()
+        b.preview_note = 66
+        b.preview_until = time.monotonic()+1
+        with patch.object(layers,'note_label',wraps=layers.note_label) as label:
+            image = QImage(800,360,QImage.Format.Format_ARGB32_Premultiplied)
+            painter = QPainter(image)
+            try:
+                view.paint(painter)
+            finally:
+                painter.end()
+            fallback = [entry.args[0] for entry in label.call_args_list]
+            self.assertIn(65,fallback)
+            self.assertIn(72,fallback)
+            self.assertTrue(all((hi-lo)*row >= 13 for lo,hi in zip(fallback,fallback[1:])))
+            label.reset_mock()
+            layers.h,layers.dpr = h,1
+            layers._keyboard([65,66])
+            self.assertEqual([entry.args[0] for entry in label.call_args_list],fallback)
+        for midi in (65,66):
+            event = Mock()
+            event.position.return_value = QPointF(30,top+(b.high-midi)*row)
+            view.mousePressEvent(event)
+            b.start_piano_preview.assert_called_with(midi,hold=True)
+            view.mouseReleaseEvent(event)
+
     def test_image_cache_evicts_by_bytes(self):
         cache = ImageCache(limit=1024)
         for i in range(10):
@@ -254,10 +291,12 @@ class FakePlayer:
     def __init__(self):
         self.state = QMediaPlayer.PlaybackState.StoppedState
         self.ms = 0
+        self.length = 120000
 
     def playbackState(self): return self.state
     def mediaStatus(self): return QMediaPlayer.MediaStatus.BufferedMedia
     def position(self): return self.ms
+    def duration(self): return self.length
     def setPosition(self, value): self.ms = value
     def play(self): self.state = QMediaPlayer.PlaybackState.PlayingState
     def pause(self): self.state = QMediaPlayer.PlaybackState.PausedState
@@ -274,7 +313,7 @@ class PlaybackNotificationTests(unittest.TestCase):
         self.controller = Controller(self.folder.name, bootstrap=False)
         self.controller.player = FakePlayer()
         self.controller.vocal_player = FakePlayer()
-        self.controller.song = {'name': 'Test', 'duration': 120}
+        self.controller.song = {'name': 'Test', 'duration': 120, 'song_id': 'playback-test'}
         self.frames = []
         self.changes = []
         self.controller.frameChanged.connect(lambda: self.frames.append(self.controller.t))
@@ -341,6 +380,21 @@ class PlaybackNotificationTests(unittest.TestCase):
         self.assertEqual(b.t, 2.)
         self.assertEqual(b.player.position(), 2000)
         self.assertEqual(b.vocal_player.position(), 2000)
+
+    def test_rounded_end_of_media_restarts_or_respects_pause(self):
+        self.play()
+        b=self.controller;b.song['duration']=176416/44100;b.player.length=4000
+        b.setLoopRange(2.9,b.song['duration']);b.setLoop(True)
+        b.position(4000)
+        b.player.stop();b.playback_changed(b.player.playbackState())
+        b.media(QMediaPlayer.MediaStatus.EndOfMedia)
+        QTest.qWait(20)
+        self.assertEqual(b.player.position(),2900)
+        self.assertTrue(b.state_playing())
+        b.media(QMediaPlayer.MediaStatus.EndOfMedia)
+        b.togglePlay()
+        QTest.qWait(20)
+        self.assertFalse(b.state_playing())
 
     def test_texture_layers_leave_chart_pointer_interactions_available(self):
         b = self.controller

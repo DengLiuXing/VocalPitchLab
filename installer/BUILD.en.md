@@ -18,18 +18,24 @@ The GPU environment uses the CUDA 12.8 builds of PyTorch 2.7.1 and torchaudio 2.
 
 For a new cache, pass the same directory to `lock_artifacts.py --artifacts <cache-dir>` and `rebuild_environment.py --artifacts <cache-dir>`. Keep only the target version of each package. The `wheels/` and `vendor-wheels/` directories correspond to the two lockfiles.
 
+The CPU environment uses the Windows x64 CPU wheels for PyTorch and torchaudio 2.7.1. Their URLs and hashes are in `resources/reproducible/cpu-artifacts.json`. The other dependencies use the shared cache. Rebuild with `--runtime cpu --cpu-wheels <CPU wheel directory>`. Pass `--runtime cpu` and the matching `--dependencies` to `prepare_delivery.py` and use separate stage directories for the two environments. Pass `/DCpuPackage /DSingleFileOffline` to Inno Setup for the single-file CPU installer.
+
 After assembly, use the candidate's bundled Python to check versions, GPU execution, audio operations, and the `sm_120` kernels:
 
 ```powershell
 <candidate-dir>/runtime/python.exe -I -B tests/package_gpu_check.py <candidate-dir> --output <test-output-dir>/gpu.json
 ```
 
-GitHub release attachments include the full installer, its volumes, the source archive, installation instructions, and release notes. The single-file full installer is distributed through Quark Drive.
-
-Standard installer builds use grouped solid Ultra64 compression:
+The 1.4.0 GitHub attachments include the single-file CPU installer, the NVIDIA installer and volumes, separate single-file updaters from 1.3.0 for CPU and NVIDIA, and the source archive. Keep the attachments for one release in the same directory or in its subdirectories. Run this command to validate the attachments and generate the manifest and installation instructions.
 
 ```powershell
-python installer/package_benchmark.py --stage <app-dir> --output <new-output-dir> --version 1.1.1 --profiles ultra64-solid --removals <assembly-report-dir>/optional-trim.json
+python installer/prepare_github_assets.py --directory dist/VocalPitchLab-1.4.0
+```
+
+The split NVIDIA installer uses grouped solid Ultra64 compression.
+
+```powershell
+python installer/package_benchmark.py --stage <app-dir> --output <new-output-dir> --version 1.4.0 --profiles ultra64-solid --removals <assembly-report-dir>/optional-trim.json
 ```
 
 `build_preview.py` and the sandbox scripts are for local validation. The installers are unsigned.
@@ -41,8 +47,8 @@ Use `/PACKAGEVALIDATION=1` with `/DIR=<temporary-dir>` for installation tests. T
 Use a separate directory for candidate builds. Keep release installers outside the build output directory. Install `psutil` in the build environment to run the benchmark.
 
 ```powershell
-python installer/prepare_delivery.py --version 1.1.1 --stage build/delivery-candidate --dependencies work/repro-build/app --base-runtime build/slim-preview/runtime --report-dir work/delivery-reports
-python installer/package_benchmark.py --stage build/delivery-candidate --output work/package-comparison --removals work/delivery-reports/optional-trim.json
+python installer/prepare_delivery.py --version 1.4.0 --stage build/delivery-candidate --dependencies work/repro-build/app --base-runtime build/slim-preview/runtime --report-dir work/delivery-reports
+python installer/package_benchmark.py --version 1.4.0 --stage build/delivery-candidate --output work/package-comparison --removals work/delivery-reports/optional-trim.json
 ```
 
 `package_benchmark.py` compares four profiles: `fast`, `max`, `max-solid`, and `ultra64-solid`. Each profile produces a full split installer, installs it into a separate directory, and verifies the installed files by SHA-256. The report lists the attachments, download size, build and installation times, and sampled peak process-tree memory. Memory is sampled every 100 ms.
@@ -65,11 +71,13 @@ Use `--deny-file` to supply a local privacy checklist. After the test installati
 
 ## Standalone update packages
 
+Build the CPU and NVIDIA updates separately. Match the edition of each baseline and target, and use separate output directories. The CPU updater has `-cpu-update-` in its filename.
+
 ```powershell
-python installer/build_update.py --baseline <released-app-dir> --stage <new-app-dir> --from-version 1.1.0 --version 1.1.1 --output work/update-1.1.1 --removals <assembly-report-dir>/optional-trim.json
+python installer/build_update.py --baseline <released-app-dir> --stage <new-app-dir> --from-version 1.3.0 --version 1.4.0 --output <edition-specific-output-dir> --removals <assembly-report-dir>/optional-trim.json
 ```
 
-Use a verified, released full installation as the baseline. The builder compares SHA-256 hashes file by file. By default it includes only changed application files and resources. To replace dependencies inside the Python runtime, pass `--include-runtime` explicitly. This mode uses split volumes, keeps the installed models, and reserves backup space for files to be replaced or removed. Use a full installer to replace models, third-party separation code, or FFmpeg.
+Use a verified, released full installation as the baseline. The builder compares SHA-256 hashes file by file. By default it includes only changed application files and resources. To replace dependencies inside the Python runtime, pass `--include-runtime` explicitly. The update keeps the installed models and reserves backup space for files to be replaced or removed. Large runtime updates use split volumes. Use a full installer to replace models, third-party separation code, or FFmpeg.
 
 Example of an update that includes the runtime:
 

@@ -8,7 +8,7 @@ from application_files import SOURCE_FILES, VENDOR
 from privacy_check import ignore_private_files, inspect
 
 ROOT=Path(__file__).resolve().parents[1]
-OUT=ROOT/'work/github-source-1.2.0'
+OUT=ROOT/'work/github-source-1.4.0'
 
 def copy(src,dst):
     dst.parent.mkdir(parents=True,exist_ok=True)
@@ -18,7 +18,7 @@ def copy(src,dst):
 def main():
     global OUT
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version',default='1.2.0')
+    parser.add_argument('--version',default='1.4.0')
     parser.add_argument('--output',type=Path)
     parser.add_argument('--archive-dir',type=Path,default=ROOT/'dist')
     parser.add_argument('--deny-file',type=Path,help='Local JSON list of private strings to reject before archiving')
@@ -45,6 +45,8 @@ def main():
         name=f'RELEASE_NOTES_{args.version}{suffix}'
         if not (notes_dir/name).is_file():
             raise SystemExit(f'Missing release notes: {name}')
+        guide=docs/'releases'/f'INSTALLATION_{args.version}{suffix}'
+        if guide.is_file():copy(guide,notes_dir/guide.name)
     # Older experimental tests rely on private audio and removed application modules.
     for pattern in ['test_*.py','package_*.py']:
         for path in sorted((ROOT/'tests').glob(pattern)):

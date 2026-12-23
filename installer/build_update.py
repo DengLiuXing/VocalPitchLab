@@ -63,7 +63,7 @@ def main():
     p.add_argument('--from-version', required=True)
     p.add_argument('--removals', type=Path, help='Audited optional dependency removal report')
     p.add_argument('--version', required=True)
-    p.add_argument('--include-runtime', action='store_true', help='Include changed runtime files with transactional backup and split volumes')
+    p.add_argument('--include-runtime', action='store_true', help='Include changed runtime files with transactional backup')
     p.add_argument('--compiler', type=Path, default=ROOT/'work/installer-tools/inno/ISCC.exe')
     a = p.parse_args()
     for v in (a.from_version, a.version):
@@ -74,6 +74,11 @@ def main():
     old_dir, stage, out = a.baseline.resolve(), a.stage.resolve(), a.output.resolve()
     if out.exists() or out.is_relative_to(stage) or out.is_relative_to(old_dir):
         raise SystemExit('Choose a fresh output outside the release payloads')
+    marker = stage / 'runtime-variant.txt'
+    variant = marker.read_text(encoding='ascii').strip() if marker.is_file() else 'nvidia'
+    previous = old_dir / 'runtime-variant.txt'
+    if variant not in ('cpu', 'nvidia') or (previous.is_file() and previous.read_text(encoding='ascii').strip() != variant):
+        raise SystemExit('Update requires matching runtime editions')
     old, new = manifest(old_dir), manifest(stage)
     changes, removed, checks = plan_update(old, new, a.include_runtime)
     validate_removals(removed, json.loads(a.removals.read_text(encoding='utf-8'))['files'] if a.removals else [], a.include_runtime)
@@ -103,7 +108,11 @@ def main():
     command = [str(a.compiler), '/Q', f'/DStageDir={stage}', f'/DUpdateDir={out}',
         f'/DAppVersion={a.version}', f'/DFromVersion={a.from_version}',
         f'/DInstalledSize={sum(r["bytes"] for r in new)}', f'/DBackupSize={backup_size}']
-    if a.include_runtime: command.append('/DRuntimeUpdate')
+    # Keep small updates single-file when the runtime changes only in wheel metadata.
+    if a.include_runtime and sum(r['bytes'] for r in changes) >= 1_500_000_000:
+        command.append('/DRuntimeUpdate')
+    if variant == 'cpu':
+        command.append('/DCpuPackage')
     command.append(str(ROOT/'installer/Update.iss'))
     metrics = measure(command, out/'build.log')
     exe = next(out.glob('*.exe'))
