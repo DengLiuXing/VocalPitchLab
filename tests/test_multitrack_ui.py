@@ -284,6 +284,29 @@ class MultiTrackUITests(unittest.TestCase):
         finally:
             c.mix_players = real_players
 
+    def test_track_score_export_uses_selected_track_notes_and_curve(self):
+        from vocalpitchlab.analysis.export_formats import to_midi
+        c = self.controller
+        c.track_states['harmony']['notes'] = [dict(start=0., end=.2, midi=62)]
+        c.track_states['melody']['notes'] = [dict(start=0., end=.2, midi=72)]
+        self.assertTrue(c.trackScoreExportPath('harmony', 'midi').toLocalFile().endswith('demo-harmony.mid'))
+        self.assertTrue(c.trackScoreExportPath('harmony', 'ustx').toLocalFile().endswith('demo-harmony.ustx'))
+        midi = self.root / 'harmony.mid'
+        ustx = self.root / 'harmony.ustx'
+        c.exportTrackScore('harmony', 'midi', QUrl.fromLocalFile(str(midi)))
+        c.exportTrackScore('harmony', 'ustx', QUrl.fromLocalFile(str(ustx)))
+        key = c._ensure_state_series(c.track_states['harmony'])
+        expected = to_midi(c.track_states['harmony']['notes'], c.track_states['harmony']['series'][key], bpm=120.)
+        self.assertEqual(midi.read_bytes(), expected)
+        text = ustx.read_text(encoding='utf-8')
+        self.assertIn('tone: 62', text)
+        self.assertNotIn('tone: 72', text)
+        self.assertEqual(c.state['message'], '乐谱已导出。')
+        target = self.root / 'empty.mid'
+        c.exportTrackScore('instrumental', 'midi', QUrl.fromLocalFile(str(target)))
+        self.assertFalse(target.exists())
+        self.assertEqual(c.state['message'], '该音轨还没有音符，请先提取音符。')
+
     def test_switching_between_multi_and_legacy_results_removes_stale_layers(self):
         c = self.controller
         legacy = dict(
@@ -434,11 +457,23 @@ class MultiTrackUITests(unittest.TestCase):
         self.assertIsNotNone(visual_find(content, 'trackVolume-harmony'))
         self.assertIsNotNone(visual_find(content, 'trackMute-melody'))
         self.assertIsNotNone(visual_find(content, 'exportTrack-harmony'))
+        self.assertIsNone(visual_find(content, 'exportMidiButton'))
+        self.assertIsNone(visual_find(content, 'exportUstxButton'))
         self.assertIsNone(visual_find(content, 'audioSourceChoice'))
         self.assertIsNone(visual_find(content, 'stemExportButton'))
         self.assertIsNone(visual_find(content, 'volumeBar'))
         self.assertIsNotNone(visual_find(content, 'loopButton'))
         self.assertIsNotNone(visual_find(content, 'seekBar'))
+        export = visual_find(content, 'exportTrack-harmony')
+        export_position = export.mapToScene(export.boundingRect().center()).toPoint()
+        QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=export_position)
+        QTest.qWait(30)
+        menu = window.findChild(QObject, 'trackExportMenu')
+        self.assertIsNotNone(menu)
+        self.assertTrue(menu.property('visible'))
+        self.assertIsNotNone(window.findChild(QObject, 'exportTrackWav-harmony'))
+        self.assertIsNotNone(window.findChild(QObject, 'exportTrackMidi-harmony'))
+        self.assertIsNotNone(window.findChild(QObject, 'exportTrackUstx-harmony'))
 
 
 if __name__ == '__main__':

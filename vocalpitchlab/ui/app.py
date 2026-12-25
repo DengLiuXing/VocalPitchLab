@@ -1959,30 +1959,34 @@ class Controller(QObject):
             export_notes(local_path(url),self.notes);self.feedback('音符列表已导出。')
         except Exception:self.feedback('导出失败，请选择可写入的文件位置。')
 
-    @Slot(str,result=QUrl)
-    def scoreExportPath(self,kind):
+    @Slot(str, str, result=QUrl)
+    def trackScoreExportPath(self, track_id, kind):
         suffixes={'midi':'.mid','ustx':'.ustx'}
-        if not self.song or kind not in suffixes:return QUrl()
+        if not self.song or track_id not in self.track_states or kind not in suffixes:return QUrl()
         music = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MusicLocation)
         folder = Path(music) if music and Path(music).is_dir() else Path.home()
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', self.song['name'])[:120].strip(' .')
-        return QUrl.fromLocalFile(str(folder / ((name or 'song') + suffixes[kind])))
+        return QUrl.fromLocalFile(str(folder / f'{name or "song"}-{track_id}{suffixes[kind]}'))
 
-    @Slot(QUrl)
-    def exportMidi(self,url):self.export_score(url,'midi')
-
-    @Slot(QUrl)
-    def exportUstx(self,url):self.export_score(url,'ustx')
-
-    def export_score(self,url,kind):
+    @Slot(str, str, QUrl)
+    def exportTrackScore(self, track_id, kind, url):
         # The dialog already picked a writable folder; no worker thread needed.
-        if not self.song or not self.series or not url.isLocalFile():return
+        if not self.song or not url.isLocalFile():return
+        state = self.track_states.get(track_id)
+        if not state or not state.get('available'):
+            self.feedback('没有可导出的分离音轨。');return
+        if not state.get('notes'):
+            self.feedback('该音轨还没有音符，请先提取音符。');return
+        key = self._ensure_state_series(state)
+        if key is None:
+            self.feedback('导出失败，请选择可写入的文件位置。');return
         try:
             from vocalpitchlab.analysis.export_formats import to_midi, to_ustx
-            curve=self.series[self.primary];bpm=float(self.bpm or 120.)
-            target=Path(url.toLocalFile())
-            if kind=='midi':target.write_bytes(to_midi(self.notes,curve,bpm=bpm))
-            else:target.write_text(to_ustx(self.notes,curve,bpm=bpm,name=self.song['name']),encoding='utf-8')
+            curve = state['series'][key]
+            bpm = float(self.bpm or 120.)
+            target = Path(url.toLocalFile())
+            if kind == 'midi':target.write_bytes(to_midi(state['notes'], curve, bpm=bpm))
+            else:target.write_text(to_ustx(state['notes'], curve, bpm=bpm, name=self.song['name']), encoding='utf-8')
             self.feedback('乐谱已导出。')
         except Exception:self.feedback('导出失败，请选择可写入的文件位置。')
 

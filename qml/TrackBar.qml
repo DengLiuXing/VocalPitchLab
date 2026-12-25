@@ -7,6 +7,8 @@ ColumnLayout {
     id: root
     property var s
     readonly property var tracks: s ? (s.tracks || []) : []
+    property string scoreTrack: ""
+    property string scoreKind: "midi"
     spacing: 4
 
     FileDialog {
@@ -16,6 +18,46 @@ ColumnLayout {
         onAccepted: backend.exportStem(selectedFile)
         onRejected: backend.discardStemExport()
     }
+    FileDialog {
+        id: midiDialog; objectName: "midiDialog"
+        title: qsTr("保存 MIDI"); fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("MIDI 文件 (*.mid)")]; defaultSuffix: "mid"
+        onAccepted: backend.exportTrackScore(root.scoreTrack, root.scoreKind, selectedFile)
+    }
+    FileDialog {
+        id: ustxDialog; objectName: "ustxDialog"
+        title: qsTr("保存 UTAU 工程"); fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("OpenUtau 工程 (*.ustx)")]; defaultSuffix: "ustx"
+        onAccepted: backend.exportTrackScore(root.scoreTrack, root.scoreKind, selectedFile)
+    }
+    Popup {
+        id: exportMenu; objectName: "trackExportMenu"
+        property string trackId: ""
+        property real buttonRight: 0
+        property real buttonTop: 0
+        padding: 6; width: 168
+        x: Math.max(8, Math.min(buttonRight - width, root.width - width - 8))
+        y: buttonTop - height - 6
+        background: Rectangle { radius: 12; color: Theme.panel; border.color: Theme.line }
+        contentItem: ColumnLayout {
+            spacing: 4
+            AppButton {
+                objectName: "exportTrackWav-" + exportMenu.trackId
+                Layout.fillWidth: true; implicitHeight: 30; text: qsTr("导出音轨 (WAV)")
+                onClicked: { const id = exportMenu.trackId; exportMenu.close(); Qt.callLater(root.exportTrack, id) }
+            }
+            AppButton {
+                objectName: "exportTrackMidi-" + exportMenu.trackId
+                Layout.fillWidth: true; implicitHeight: 30; text: qsTr("导出 MIDI")
+                onClicked: { const id = exportMenu.trackId; exportMenu.close(); Qt.callLater(root.exportTrackScore, id, "midi") }
+            }
+            AppButton {
+                objectName: "exportTrackUstx-" + exportMenu.trackId
+                Layout.fillWidth: true; implicitHeight: 30; text: qsTr("导出 UTAU 工程")
+                onClicked: { const id = exportMenu.trackId; exportMenu.close(); Qt.callLater(root.exportTrackScore, id, "ustx") }
+            }
+        }
+    }
 
     function exportTrack(trackId) {
         if (trackExportDialog.visible) return
@@ -24,6 +66,25 @@ ColumnLayout {
             trackExportDialog.selectedFile = file
             trackExportDialog.open()
         }
+    }
+
+    function exportTrackScore(trackId, kind) {
+        const dialog = kind === "midi" ? midiDialog : ustxDialog
+        if (dialog.visible) return
+        root.scoreTrack = trackId; root.scoreKind = kind
+        const file = backend.trackScoreExportPath(trackId, kind)
+        if (file.toString().length) {
+            dialog.selectedFile = file
+            dialog.open()
+        }
+    }
+
+    function showExportMenu(trackId, button) {
+        const p = button.mapToItem(root, button.width, 0)
+        exportMenu.trackId = trackId
+        exportMenu.buttonRight = p.x
+        exportMenu.buttonTop = p.y
+        exportMenu.open()
     }
 
     Repeater {
@@ -103,10 +164,11 @@ ColumnLayout {
                     onClicked: backend.toggleTrackMute(modelData.id)
                 }
                 AppButton {
+                    id: exportButton
                     objectName: "exportTrack-" + modelData.id
-                    text: modelData.exporting ? qsTr("正在导出…") : qsTr("导出音轨")
+                    text: modelData.exporting ? qsTr("正在导出…") : qsTr("导出")
                     implicitHeight: 26; enabled: row.isAvailable && modelData.exporting !== true
-                    onClicked: root.exportTrack(modelData.id)
+                    onClicked: root.showExportMenu(modelData.id, exportButton)
                 }
                 Rectangle { implicitWidth: 1; implicitHeight: 18; color: Theme.line }
                 Text { text: qsTr("音量"); color: Theme.muted; font.pixelSize: 11 }

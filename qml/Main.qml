@@ -89,18 +89,6 @@ ApplicationWindow {
         onAccepted: backend.exportStem(selectedFile)
         onRejected: backend.discardStemExport()
     }
-    FileDialog {
-        id: midiDialog; objectName: "midiDialog"
-        title: qsTr("保存 MIDI"); fileMode: FileDialog.SaveFile
-        nameFilters: [qsTr("MIDI 文件 (*.mid)")]; defaultSuffix: "mid"
-        onAccepted: backend.exportMidi(selectedFile)
-    }
-    FileDialog {
-        id: ustxDialog; objectName: "ustxDialog"
-        title: qsTr("保存 UTAU 工程"); fileMode: FileDialog.SaveFile
-        nameFilters: [qsTr("OpenUtau 工程 (*.ustx)")]; defaultSuffix: "ustx"
-        onAccepted: backend.exportUstx(selectedFile)
-    }
     function saveStem(track, jobId = "") {
         if (stemDialog.visible) return
         const file = jobId ? backend.prepareJobStemExport(jobId, track) : backend.prepareStemExport(track)
@@ -203,15 +191,6 @@ ApplicationWindow {
                     }
                 }
             }
-        }
-    }
-    function saveScore(kind) {
-        const dialog = kind === "midi" ? midiDialog : ustxDialog
-        if (dialog.visible) return
-        const file = backend.scoreExportPath(kind)
-        if (file.toString().length) {
-            dialog.selectedFile = file
-            dialog.open()
         }
     }
     Item {
@@ -732,9 +711,6 @@ ApplicationWindow {
                         AppButton { objectName: "loopButton"; text: s.loop ? qsTr("循环中") : qsTr("循环"); primary: s.loop; onClicked: { if (!loopEditor) { backend.prepareLoop(); focusLoop() } loopEditor = !loopEditor } }
                         Rectangle { implicitWidth: 1; implicitHeight: 22; color: Theme.line }
                         AppButton { objectName: "trackButton"; text: qsTr("音轨"); primary: win.trackEditor; tip: qsTr("各轨独立音量/静音，可同时混音播放"); onClicked: win.trackEditor = !win.trackEditor }
-                        Rectangle { implicitWidth: 1; implicitHeight: 22; color: Theme.line }
-                        AppButton { objectName: "exportMidiButton"; enabled: s.loaded; text: qsTr("导出 MIDI"); onClicked: win.saveScore("midi") }
-                        AppButton { objectName: "exportUstxButton"; enabled: s.loaded; text: qsTr("导出 UTAU 工程"); onClicked: win.saveScore("ustx") }
                     }
                     ColumnLayout {
                         visible: loopEditor && s.loaded; Layout.fillWidth: true; spacing: 4
